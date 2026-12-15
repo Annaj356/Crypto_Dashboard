@@ -1,2 +1,48 @@
-# Crypto_Dashboard
-Real-time MERN crypto portfolio tracker with 60s CoinGecko price polling, OHLC candlestick charts, rebalance simulation, and AI portfolio insights.
+# Crypto Dashboard
+
+A decoupled MERN crypto portfolio dashboard. The Express API owns market polling, portfolio valuation, benchmark comparisons, rebalance simulations, copilot calculations, and alert evaluation. The React client displays API results and sends user actions to the server.
+
+## Architecture
+
+- `server/` — Node.js and Express REST API, MongoDB models and persistence, CoinGecko polling, portfolio and benchmark services, rebalance simulator, copilot, and alerts.
+- `client/` — React and Vite dashboard. It calls the API at `http://localhost:5000/api` and does not make market or portfolio calculations.
+- MongoDB stores assets, cached prices, simulated trade records, and alert rules. The server seeds five sample assets when the asset collection is empty.
+
+## Requirements
+
+- Node.js 20 or later with npm
+- MongoDB running locally, or a MongoDB connection URI
+
+## Environment
+
+Copy `server/.env.example` to `server/.env` and set `MONGO_URI`. `PORT` defaults to `5000`. `OPENAI_API_KEY` is optional; without it, the copilot uses its deterministic server-side portfolio math. `OPENAI_MODEL` optionally selects the API model.
+
+The client uses `http://localhost:5000/api` by default. To change it, copy `client/.env.example` to `client/.env` and set `VITE_API_URL`.
+
+## Run locally
+
+Start MongoDB first, then run the API in one terminal:
+
+```bash
+cd server
+npm install
+npm run dev
+```
+
+Run the Vite dashboard in a second terminal:
+
+```bash
+cd client
+npm install
+npm run dev
+```
+
+Open the local URL printed by Vite. The API health check is available at [http://localhost:5000/api/health](http://localhost:5000/api/health).
+
+## API endpoints
+
+- `GET /api/watchlist`, `GET /api/portfolio`, `GET /api/candles/:coinId`, `GET /api/benchmark`
+- `POST /api/rebalance`, `POST /api/copilot`
+- `GET /api/alerts`, `POST /api/alerts`, `DELETE /api/alerts/:id`
+
+All rebalance, copilot, alert-trigger, and portfolio calculations run on the server. Trades are simulated only; the dashboard does not connect to an exchange.
