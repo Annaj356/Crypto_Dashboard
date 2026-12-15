@@ -1,8 +1,12 @@
 const axios = require('axios');
 const express = require('express');
+const mongoose = require('mongoose');
+const Alert = require('../models/Alert');
 const PriceCache = require('../models/PriceCache');
 const { getCachedPrice } = require('../services/pricePoller');
 const { getPortfolio, getBenchmarkComparison } = require('../services/portfolioService');
+const { calculateRebalance } = require('../services/rebalanceService');
+const { handleCopilotQuery } = require('../services/copilotService');
 
 const router = express.Router();
 const COINGECKO_BASE_URL = 'https://api.coingecko.com/api/v3';
@@ -82,9 +86,69 @@ router.get('/benchmark', async (req, res, next) => {
   }
 });
 
+router.post('/rebalance', async (req, res, next) => {
+  try {
+    res.json(await calculateRebalance(req.body?.targets));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/copilot', async (req, res, next) => {
+  try {
+    res.json(await handleCopilotQuery(req.body));
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/alerts', async (req, res, next) => {
+  try {
+    const alerts = await Alert.find().sort({ _id: -1 }).lean();
+    res.json(alerts);
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/alerts', async (req, res, next) => {
+  try {
+    const { coinId, ruleType, threshold } = req.body || {};
+    if (typeof coinId !== 'string' || !coinId.trim()) {
+      return res.status(400).json({ error: 'coinId must be a non-empty string' });
+    }
+    if (!['PRICE_ABOVE', 'DRIFT_PCT'].includes(ruleType)) {
+      return res.status(400).json({ error: 'ruleType must be PRICE_ABOVE or DRIFT_PCT' });
+    }
+    if (typeof threshold !== 'number' || !Number.isFinite(threshold)) {
+      return res.status(400).json({ error: 'threshold must be a finite number' });
+    }
+
+    const alert = await Alert.create({ coinId: coinId.trim().toLowerCase(), ruleType, threshold });
+    return res.status(201).json(alert);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.delete('/alerts/:id', async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'alert id is invalid' });
+    }
+    const alert = await Alert.findByIdAndDelete(req.params.id);
+    if (!alert) return res.status(404).json({ error: 'alert not found' });
+    return res.json({ deleted: true, id: alert.id });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 router.use((error, req, res, next) => {
   console.error('API request failed:', error.message);
-  res.status(502).json({ error: 'Unable to complete the request right now' });
+  res.status(error.statusCode || 502).json({
+    error: error.statusCode ? error.message : 'Unable to complete the request right now',
+  });
 });
 
 module.exports = router;
