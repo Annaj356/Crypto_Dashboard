@@ -62,27 +62,29 @@ async function pollPrices() {
       timeout: 15_000,
     });
     const fetchedAt = new Date();
-    const records = response.data.map((coin) => ({
+    const records = response.data.map((coin, index) => ({
       coinId: coin.id,
       symbol: coin.symbol?.toUpperCase(),
       name: coin.name,
       currentPrice: coin.current_price,
       priceChange24h: coin.price_change_percentage_24h ?? 0,
+      marketCapRank: coin.market_cap_rank || index + 1,
       updatedAt: fetchedAt,
     }));
 
     for (const record of records) fallbackCache.set(record.coinId, record);
     for (const record of records) {
       await pool.query(
-        `INSERT INTO price_cache (coin_id, symbol, name, current_price, price_change_24h, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6)
+        `INSERT INTO price_cache (coin_id, symbol, name, current_price, price_change_24h, market_cap_rank, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
          ON CONFLICT (coin_id) DO UPDATE SET
            symbol = EXCLUDED.symbol,
            name = EXCLUDED.name,
            current_price = EXCLUDED.current_price,
            price_change_24h = EXCLUDED.price_change_24h,
+           market_cap_rank = EXCLUDED.market_cap_rank,
            updated_at = EXCLUDED.updated_at`,
-        [record.coinId, record.symbol, record.name, record.currentPrice, record.priceChange24h, record.updatedAt],
+        [record.coinId, record.symbol, record.name, record.currentPrice, record.priceChange24h, record.marketCapRank, record.updatedAt],
       );
     }
     console.log(`Updated ${records.length} CoinGecko prices`);

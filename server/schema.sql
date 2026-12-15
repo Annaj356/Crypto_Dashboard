@@ -13,8 +13,11 @@ CREATE TABLE IF NOT EXISTS price_cache (
   name TEXT,
   current_price NUMERIC,
   price_change_24h NUMERIC,
+  market_cap_rank INTEGER,
   updated_at TIMESTAMP DEFAULT NOW()
 );
+
+ALTER TABLE price_cache ADD COLUMN IF NOT EXISTS market_cap_rank INTEGER;
 
 CREATE TABLE IF NOT EXISTS trades (
   id SERIAL PRIMARY KEY,

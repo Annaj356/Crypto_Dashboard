@@ -25,7 +25,9 @@ router.get('/watchlist', async (req, res, next) => {
   try {
     const { rows } = await pool.query(
       `SELECT coin_id, symbol, name, current_price, price_change_24h, updated_at
-       FROM price_cache ORDER BY updated_at DESC, coin_id ASC LIMIT 10`,
+       FROM price_cache
+       ORDER BY market_cap_rank ASC NULLS LAST, updated_at DESC, coin_id ASC
+       LIMIT 10`,
     );
     res.json(rows.map((asset) => ({
       coinId: asset.coin_id,
