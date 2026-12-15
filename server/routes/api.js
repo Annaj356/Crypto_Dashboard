@@ -1,8 +1,6 @@
 const axios = require('axios');
 const express = require('express');
-const mongoose = require('mongoose');
-const Alert = require('../models/Alert');
-const PriceCache = require('../models/PriceCache');
+const { pool } = require('../config/db');
 const { getCachedPrice } = require('../services/pricePoller');
 const { getPortfolio, getBenchmarkComparison } = require('../services/portfolioService');
 const { calculateRebalance } = require('../services/rebalanceService');
@@ -13,16 +11,29 @@ const COINGECKO_BASE_URL = 'https://api.coingecko.com/api/v3';
 const INTERVAL_DAYS = { '1H': 1, '24H': 1, '1W': 7, '1M': 30 };
 const INTERVAL_HOURS = { '1H': 1, '24H': 24, '1W': 24 * 7, '1M': 24 * 30 };
 
+function mapAlert(row) {
+  return {
+    _id: String(row.id),
+    coinId: row.coin_id,
+    ruleType: row.rule_type,
+    threshold: Number(row.threshold),
+    triggered: row.triggered,
+  };
+}
+
 router.get('/watchlist', async (req, res, next) => {
   try {
-    const assets = await PriceCache.find().sort({ updatedAt: -1 }).limit(10).lean();
-    res.json(assets.map((asset) => ({
-      coinId: asset.coinId,
+    const { rows } = await pool.query(
+      `SELECT coin_id, symbol, name, current_price, price_change_24h, updated_at
+       FROM price_cache ORDER BY updated_at DESC, coin_id ASC LIMIT 10`,
+    );
+    res.json(rows.map((asset) => ({
+      coinId: asset.coin_id,
       symbol: asset.symbol,
       name: asset.name,
-      currentPrice: asset.currentPrice,
-      priceChange24h: asset.priceChange24h,
-      updatedAt: asset.updatedAt,
+      currentPrice: Number(asset.current_price),
+      priceChange24h: Number(asset.price_change_24h),
+      updatedAt: asset.updated_at,
     })));
   } catch (error) {
     next(error);
@@ -104,8 +115,8 @@ router.post('/copilot', async (req, res, next) => {
 
 router.get('/alerts', async (req, res, next) => {
   try {
-    const alerts = await Alert.find().sort({ _id: -1 }).lean();
-    res.json(alerts);
+    const { rows } = await pool.query('SELECT id, coin_id, rule_type, threshold, triggered FROM alerts ORDER BY id DESC');
+    res.json(rows.map(mapAlert));
   } catch (error) {
     next(error);
   }
@@ -124,8 +135,13 @@ router.post('/alerts', async (req, res, next) => {
       return res.status(400).json({ error: 'threshold must be a finite number' });
     }
 
-    const alert = await Alert.create({ coinId: coinId.trim().toLowerCase(), ruleType, threshold });
-    return res.status(201).json(alert);
+    const { rows } = await pool.query(
+      `INSERT INTO alerts (coin_id, rule_type, threshold)
+       VALUES ($1, $2, $3)
+       RETURNING id, coin_id, rule_type, threshold, triggered`,
+      [coinId.trim().toLowerCase(), ruleType, threshold],
+    );
+    return res.status(201).json(mapAlert(rows[0]));
   } catch (error) {
     return next(error);
   }
@@ -133,12 +149,15 @@ router.post('/alerts', async (req, res, next) => {
 
 router.delete('/alerts/:id', async (req, res, next) => {
   try {
-    if (!mongoose.isValidObjectId(req.params.id)) {
+    if (!/^[1-9]\d*$/.test(req.params.id)) {
       return res.status(400).json({ error: 'alert id is invalid' });
     }
-    const alert = await Alert.findByIdAndDelete(req.params.id);
-    if (!alert) return res.status(404).json({ error: 'alert not found' });
-    return res.json({ deleted: true, id: alert.id });
+    const { rows } = await pool.query(
+      'DELETE FROM alerts WHERE id = $1 RETURNING id',
+      [Number(req.params.id)],
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'alert not found' });
+    return res.json({ deleted: true, id: rows[0].id });
   } catch (error) {
     return next(error);
   }

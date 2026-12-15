@@ -57,14 +57,12 @@ export default function CopilotDrawer({ open, onClose, assets = [] }) {
   async function createAlert(event) {
     event.preventDefault();
     setAlertError('');
-    const threshold = Number(newAlert.threshold);
-    if (!newAlert.coinId || newAlert.threshold === '' || !Number.isFinite(threshold)) {
-      setAlertError('Choose an asset and enter a numeric threshold.');
-      return;
-    }
     setSavingAlert(true);
     try {
-      const { data } = await api.post('/alerts', { ...newAlert, threshold });
+      const { data } = await api.post('/alerts', {
+        ...newAlert,
+        threshold: newAlert.threshold === '' ? null : Number(newAlert.threshold),
+      });
       setAlerts((current) => [data, ...current]);
       setNewAlert((current) => ({ ...current, threshold: '' }));
     } catch (error) {
@@ -130,7 +128,7 @@ export default function CopilotDrawer({ open, onClose, assets = [] }) {
               <form onSubmit={createAlert} className="space-y-3 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3.5">
                 <label className="block text-[10px] text-slate-500">Asset<span className="relative mt-1.5 block"><select value={newAlert.coinId} onChange={(event) => setNewAlert((current) => ({ ...current, coinId: event.target.value }))} className="h-9 w-full appearance-none rounded-lg border border-white/[0.08] bg-[#0b0f15] px-3 pr-8 text-xs text-slate-300 outline-none focus:border-amber-300/30">{assets.map((asset) => <option key={asset.coinId} value={asset.coinId}>{asset.name} ({asset.symbol})</option>)}</select><ChevronDown size={13} className="pointer-events-none absolute right-3 top-3 text-slate-600" /></span></label>
                 <label className="block text-[10px] text-slate-500">Rule type<span className="relative mt-1.5 block"><select value={newAlert.ruleType} onChange={(event) => setNewAlert((current) => ({ ...current, ruleType: event.target.value }))} className="h-9 w-full appearance-none rounded-lg border border-white/[0.08] bg-[#0b0f15] px-3 pr-8 text-xs text-slate-300 outline-none focus:border-amber-300/30"><option value="PRICE_ABOVE">Price rises above</option><option value="DRIFT_PCT">Allocation drift exceeds</option></select><ChevronDown size={13} className="pointer-events-none absolute right-3 top-3 text-slate-600" /></span></label>
-                <label className="block text-[10px] text-slate-500">Threshold<span className="relative mt-1.5 block"><input type="number" min="0" step="any" value={newAlert.threshold} onChange={(event) => setNewAlert((current) => ({ ...current, threshold: event.target.value }))} placeholder={newAlert.ruleType === 'PRICE_ABOVE' ? 'Price in USD' : 'Allocation drift in %'} className="h-9 w-full rounded-lg border border-white/[0.08] bg-[#0b0f15] px-3 text-xs text-slate-300 outline-none placeholder:text-slate-700 focus:border-amber-300/30" /></span></label>
+                <label className="block text-[10px] text-slate-500">Threshold<span className="relative mt-1.5 block"><input type="number" step="any" value={newAlert.threshold} onChange={(event) => setNewAlert((current) => ({ ...current, threshold: event.target.value }))} placeholder={newAlert.ruleType === 'PRICE_ABOVE' ? 'Price in USD' : 'Allocation drift in %'} className="h-9 w-full rounded-lg border border-white/[0.08] bg-[#0b0f15] px-3 text-xs text-slate-300 outline-none placeholder:text-slate-700 focus:border-amber-300/30" /></span></label>
                 <button type="submit" disabled={savingAlert || assets.length === 0} className="flex h-9 w-full items-center justify-center gap-2 rounded-lg bg-amber-300 text-[11px] font-bold text-[#171207] hover:bg-amber-200 disabled:opacity-40">{savingAlert ? <LoaderCircle size={13} className="animate-spin" /> : <Plus size={13} />} Add alert</button>
               </form>
             </section>

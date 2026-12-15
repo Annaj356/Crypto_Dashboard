@@ -1,38 +1,38 @@
 const axios = require('axios');
-const Asset = require('../models/Asset');
-const PriceCache = require('../models/PriceCache');
+const { pool } = require('../config/db');
 
 const COINGECKO_BASE_URL = 'https://api.coingecko.com/api/v3';
 const { fallbackCache } = require('./pricePoller');
 
 async function getPortfolio() {
   const [assets, cachedPrices] = await Promise.all([
-    Asset.find().sort({ name: 1 }).lean(),
-    PriceCache.find().lean(),
+    pool.query('SELECT coin_id, symbol, name, quantity, avg_buy_price FROM assets ORDER BY name'),
+    pool.query(`SELECT coin_id, current_price, price_change_24h FROM price_cache`),
   ]);
-  const priceByCoin = new Map(cachedPrices.map((price) => [price.coinId, price]));
+  const priceByCoin = new Map(cachedPrices.rows.map((price) => [price.coin_id, price]));
 
-  const holdings = assets.map((asset) => {
-    const price = priceByCoin.get(asset.coinId) || fallbackCache.get(asset.coinId);
-    const currentPrice = price?.currentPrice ?? asset.avgBuyPrice ?? 0;
-    const quantity = asset.quantity || 0;
+  const holdings = assets.rows.map((asset) => {
+    const price = priceByCoin.get(asset.coin_id) || fallbackCache.get(asset.coin_id);
+    const avgBuyPrice = Number(asset.avg_buy_price) || 0;
+    const currentPrice = Number(price?.current_price ?? price?.currentPrice ?? avgBuyPrice) || 0;
+    const quantity = Number(asset.quantity) || 0;
     const usdValue = quantity * currentPrice;
-    const costBasis = quantity * (asset.avgBuyPrice || 0);
+    const costBasis = quantity * avgBuyPrice;
     const unrealizedPnL = usdValue - costBasis;
 
     return {
-      coinId: asset.coinId,
+      coinId: asset.coin_id,
       symbol: asset.symbol,
       name: asset.name,
       quantity,
-      avgBuyPrice: asset.avgBuyPrice,
+      avgBuyPrice,
       currentPrice,
       usdValue,
       costBasis,
       unrealizedPnL,
       unrealizedPnLPct: costBasis === 0 ? 0 : (unrealizedPnL / costBasis) * 100,
       currentAllocationPct: 0,
-      priceChange24h: price?.priceChange24h ?? 0,
+      priceChange24h: Number(price?.price_change_24h ?? price?.priceChange24h ?? 0) || 0,
     };
   });
 
@@ -84,8 +84,13 @@ function annualizedFallbackReturn(priceChange24h, days) {
 
 async function getBenchmarkComparison() {
   const portfolio = await getPortfolio();
-  const bitcoinCache = await PriceCache.findOne({ coinId: 'bitcoin' }).lean();
-  const bitcoinPrice = bitcoinCache || fallbackCache.get('bitcoin');
+  const bitcoinResult = await pool.query(
+    'SELECT current_price, price_change_24h FROM price_cache WHERE coin_id = $1',
+    ['bitcoin'],
+  );
+  const bitcoinPrice = bitcoinResult.rows[0]
+    ? { currentPrice: Number(bitcoinResult.rows[0].current_price), priceChange24h: Number(bitcoinResult.rows[0].price_change_24h) }
+    : fallbackCache.get('bitcoin');
   const activeAssets = portfolio.assets.filter((asset) => asset.quantity > 0);
   const coinIds = [...new Set([...activeAssets.map((asset) => asset.coinId), 'bitcoin'])];
   const chartEntries = await Promise.all(coinIds.map(async (coinId) => {

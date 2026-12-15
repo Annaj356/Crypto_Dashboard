@@ -2,9 +2,7 @@ require('dotenv').config();
 
 const cors = require('cors');
 const express = require('express');
-const mongoose = require('mongoose');
-const connectDB = require('./config/db');
-const seedAssets = require('./seed');
+const { pool, initDb } = require('./config/db');
 const apiRouter = require('./routes/api');
 const { startPricePoller } = require('./services/pricePoller');
 
@@ -15,17 +13,18 @@ app.use(cors());
 app.use(express.json());
 app.use('/api', apiRouter);
 
-app.get('/api/health', (req, res) => {
-  res.json({
-    status: 'ok',
-    database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
-  });
+app.get('/api/health', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ status: 'ok', database: 'connected' });
+  } catch (error) {
+    res.status(503).json({ status: 'error', database: 'disconnected' });
+  }
 });
 
 async function startServer() {
   try {
-    await connectDB();
-    await seedAssets();
+    await initDb();
     startPricePoller();
 
     app.listen(port, () => {

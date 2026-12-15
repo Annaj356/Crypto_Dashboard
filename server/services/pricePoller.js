@@ -1,56 +1,57 @@
 const axios = require('axios');
-const Alert = require('../models/Alert');
-const Asset = require('../models/Asset');
-const PriceCache = require('../models/PriceCache');
+const { pool } = require('../config/db');
 
 const COINGECKO_BASE_URL = 'https://api.coingecko.com/api/v3';
 const POLL_INTERVAL_MS = 60_000;
 const fallbackCache = new Map();
 
 async function getCachedPrice(coinId) {
-  const databasePrice = await PriceCache.findOne({ coinId }).lean();
-  return databasePrice || fallbackCache.get(coinId) || null;
+  const { rows } = await pool.query(
+    `SELECT coin_id AS "coinId", symbol, name, current_price AS "currentPrice",
+            price_change_24h AS "priceChange24h", updated_at AS "updatedAt"
+     FROM price_cache WHERE coin_id = $1`,
+    [coinId],
+  );
+  return rows[0] || fallbackCache.get(coinId) || null;
 }
 
 async function checkAlerts() {
-  const [alerts, assets] = await Promise.all([
-    Alert.find({ triggered: false }).lean(),
-    Asset.find().lean(),
+  const [alertResult, assetResult, priceResult] = await Promise.all([
+    pool.query('SELECT id, coin_id, rule_type, threshold FROM alerts WHERE triggered = FALSE'),
+    pool.query('SELECT coin_id, quantity FROM assets'),
+    pool.query('SELECT coin_id, current_price FROM price_cache'),
   ]);
+  const alerts = alertResult.rows;
+  const assets = assetResult.rows.map((asset) => ({ ...asset, quantity: Number(asset.quantity) || 0 }));
   if (alerts.length === 0) return;
 
-  const prices = await PriceCache.find().lean();
-  const priceByCoin = new Map(prices.map((price) => [price.coinId, price]));
-  const holdingsByCoin = new Map(assets.map((asset) => [asset.coinId, asset]));
+  const priceByCoin = new Map(priceResult.rows.map((price) => [price.coin_id, Number(price.current_price) || 0]));
   const totalValue = assets.reduce((sum, asset) => {
-    const price = priceByCoin.get(asset.coinId) || fallbackCache.get(asset.coinId);
-    return sum + (price?.currentPrice || 0) * (asset.quantity || 0);
+    const price = priceByCoin.get(asset.coin_id) ?? fallbackCache.get(asset.coin_id)?.currentPrice ?? 0;
+    return sum + price * asset.quantity;
   }, 0);
-  const triggeredIds = [];
 
   for (const alert of alerts) {
-    const price = priceByCoin.get(alert.coinId) || fallbackCache.get(alert.coinId);
+    const price = priceByCoin.get(alert.coin_id) ?? fallbackCache.get(alert.coin_id)?.currentPrice;
     if (!price) continue;
 
     let isTriggered = false;
-    if (alert.ruleType === 'PRICE_ABOVE') {
-      isTriggered = price.currentPrice >= alert.threshold;
-    } else if (alert.ruleType === 'DRIFT_PCT') {
+    if (alert.rule_type === 'PRICE_ABOVE') {
+      isTriggered = price >= Number(alert.threshold);
+    } else if (alert.rule_type === 'DRIFT_PCT') {
       // With no per-asset target in the Phase 1 schema, drift is measured
       // against an equal-weight portfolio allocation.
-      const holding = holdingsByCoin.get(alert.coinId);
+      const holding = assets.find((asset) => asset.coin_id === alert.coin_id);
       if (holding && totalValue > 0) {
-        const currentPct = ((holding.quantity || 0) * price.currentPrice / totalValue) * 100;
+        const currentPct = (holding.quantity * price / totalValue) * 100;
         const targetPct = (100 / assets.length);
         isTriggered = Math.abs(currentPct - targetPct) >= Math.abs(alert.threshold);
       }
     }
 
-    if (isTriggered) triggeredIds.push(alert._id);
-  }
-
-  if (triggeredIds.length > 0) {
-    await Alert.updateMany({ _id: { $in: triggeredIds } }, { $set: { triggered: true } });
+    if (isTriggered) {
+      await pool.query('UPDATE alerts SET triggered = TRUE WHERE id = $1 AND triggered = FALSE', [alert.id]);
+    }
   }
 }
 
@@ -71,14 +72,18 @@ async function pollPrices() {
     }));
 
     for (const record of records) fallbackCache.set(record.coinId, record);
-    if (records.length > 0) {
-      await PriceCache.bulkWrite(records.map((record) => ({
-        updateOne: {
-          filter: { coinId: record.coinId },
-          update: { $set: record },
-          upsert: true,
-        },
-      })));
+    for (const record of records) {
+      await pool.query(
+        `INSERT INTO price_cache (coin_id, symbol, name, current_price, price_change_24h, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (coin_id) DO UPDATE SET
+           symbol = EXCLUDED.symbol,
+           name = EXCLUDED.name,
+           current_price = EXCLUDED.current_price,
+           price_change_24h = EXCLUDED.price_change_24h,
+           updated_at = EXCLUDED.updated_at`,
+        [record.coinId, record.symbol, record.name, record.currentPrice, record.priceChange24h, record.updatedAt],
+      );
     }
     console.log(`Updated ${records.length} CoinGecko prices`);
   } catch (error) {

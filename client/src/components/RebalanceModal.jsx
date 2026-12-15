@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Check, LoaderCircle, X } from 'lucide-react';
 import api, { getApiError } from '../api/client';
 
@@ -10,7 +10,6 @@ export default function RebalanceModal({ open, onClose, assets = [] }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const targetSum = useMemo(() => Object.values(targets).reduce((sum, value) => sum + (value === '' ? 0 : Number(value) || 0), 0), [targets]);
 
   useEffect(() => {
     if (open) {
@@ -52,7 +51,7 @@ export default function RebalanceModal({ open, onClose, assets = [] }) {
           <button onClick={onClose} aria-label="Close rebalance dialog" className="rounded-lg p-2 text-slate-500 hover:bg-white/[0.06] hover:text-white"><X size={17} /></button>
         </header>
         <div className="scrollbar-thin overflow-y-auto p-5 sm:p-6">
-          <p className="mb-5 max-w-xl text-xs leading-5 text-slate-500">Set a target percentage for each holding. The server calculates suggested orders using current portfolio values and cached market prices. No trades will be placed.</p>
+          <p className="mb-5 max-w-xl text-xs leading-5 text-slate-500">Set a target percentage for each holding. The server validates allocations and calculates suggested orders using current portfolio values and cached market prices. No trades will be placed.</p>
           {!result ? (
             <form onSubmit={submit}>
               <div className="overflow-hidden rounded-lg border border-white/[0.07]">
@@ -61,13 +60,13 @@ export default function RebalanceModal({ open, onClose, assets = [] }) {
                   <div key={asset.coinId} className="grid grid-cols-[1.2fr_1fr_1fr] items-center gap-2 border-t border-white/[0.05] px-3 py-2.5 sm:px-4">
                     <div className="min-w-0"><div className="truncate text-xs font-semibold text-slate-200">{asset.name}</div><div className="mt-0.5 font-mono text-[9px] text-slate-600">{asset.symbol}</div></div>
                     <div className="text-right font-mono text-[11px] text-slate-400">{(asset.currentAllocationPct || 0).toFixed(2)}%</div>
-                    <label className="relative ml-auto w-[92px] sm:w-28"><input aria-label={`${asset.symbol} target percentage`} type="number" min="0" max="100" step="0.01" value={targets[asset.symbol] ?? ''} onChange={(event) => setTargets((current) => ({ ...current, [asset.symbol]: event.target.value }))} className="w-full rounded-md border border-white/[0.09] bg-[#0a0e14] px-2.5 py-2 pr-7 text-right font-mono text-xs text-white outline-none focus:border-emerald-400/50" /><span className="absolute right-2.5 top-2 font-mono text-xs text-slate-600">%</span></label>
+                    <label className="relative ml-auto w-[92px] sm:w-28"><input aria-label={`${asset.symbol} target percentage`} type="number" step="any" value={targets[asset.symbol] ?? ''} onChange={(event) => setTargets((current) => ({ ...current, [asset.symbol]: event.target.value }))} className="w-full rounded-md border border-white/[0.09] bg-[#0a0e14] px-2.5 py-2 pr-7 text-right font-mono text-xs text-white outline-none focus:border-emerald-400/50" /><span className="absolute right-2.5 top-2 font-mono text-xs text-slate-600">%</span></label>
                   </div>
                 ))}
               </div>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="text-xs text-slate-500">Target total <span className={`ml-1 font-mono font-semibold ${Math.abs(targetSum - 100) <= 0.01 ? 'text-emerald-400' : 'text-amber-300'}`}>{targetSum.toFixed(2)}%</span><span className="ml-2 text-[10px] text-slate-600">(must equal 100%)</span></div>
-                <button type="submit" disabled={loading || Math.abs(targetSum - 100) > 0.01} className="inline-flex items-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-xs font-bold text-[#06110d] transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-40">
+                <div className="text-[10px] text-slate-600">Allocation validation is handled by the server.</div>
+                <button type="submit" disabled={loading} className="inline-flex items-center gap-2 rounded-lg bg-emerald-400 px-4 py-2.5 text-xs font-bold text-[#06110d] transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-40">
                   {loading ? <LoaderCircle size={14} className="animate-spin" /> : null} {loading ? 'Calculating…' : 'Calculate simulation'}
                 </button>
               </div>
