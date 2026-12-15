@@ -80,9 +80,12 @@ router.get('/candles/:coinId', async (req, res, next) => {
       `${COINGECKO_BASE_URL}/coins/${encodeURIComponent(req.params.coinId)}/ohlc`,
       { params: { vs_currency: 'usd', days }, timeout: 15_000 },
     );
-    const candles = response.data.map(([timestamp, open, high, low, close]) => ({
-      time: new Date(timestamp).toISOString(), open, high, low, close,
-    }));
+    const oneHourCutoff = interval === '1H' ? Date.now() - 60 * 60 * 1000 : null;
+    const candles = response.data
+      .filter(([timestamp]) => oneHourCutoff === null || timestamp >= oneHourCutoff)
+      .map(([timestamp, open, high, low, close]) => ({
+        time: new Date(timestamp).toISOString(), open, high, low, close,
+      }));
     return res.json(candles);
   } catch (error) {
     const cachedPrice = await getCachedPrice(req.params.coinId).catch(() => null);
